@@ -1,0 +1,203 @@
+#!/bin/bash
+set -e
+
+echo "[+] Se comenzara el hardenizado sobre la maquina corriente, configurando parámetros y corroborando baja/alta de servicios..."
+######################################################################################################################
+##################################CONFIGURACION, INSTALACION PARA CONTROLAR ACCESO####################################
+######################################################################################################################
+
+# Se instala Firewall
+sudo apt install -y ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 2222/tcp
+# Se habilita
+sudo ufw --force enable
+	
+# Ensure iptables-persistent is not installed.
+sudo apt purge iptables-persistent
+
+# Se instala el Rsyslog para logs del sistema
+sudo apt install -y rsyslog 
+# Se habilita el Rsyslog
+sudo systemctl --now enable rsyslog
+
+# Configuración de permisos en /etc/ssh/sshd_config
+sudo chown root:root /etc/ssh/sshd_config
+sudo chmod og-rwx /etc/ssh/sshd_config
+
+# Cambio de puerto para ingreso ssh, del 22 al 2222
+sudo sed -i 's/^#Port 22/Port 2222/' /etc/ssh/sshd_config
+sudo sed -i 's/^Port[ \t]\+22$/Port 2222/' /etc/ssh/sshd_config
+
+# Deshabilitamos SSH X11 forwarding, remplazando "X11Forwarding yes" por "no".
+sudo sed -i 's/^X11Forwarding yes/X11Forwarding no/' /etc/ssh/sshd_config
+
+# Cambiamos el máximo de intentos para login de 6 a 4 (Maximo recomendado por CIS).
+sudo sed -i 's/^#MaxAuthTries 6/MaxAuthTries 4/' /etc/ssh/sshd_config
+sudo sed -i 's/^MaxAuthTries 6/MaxAuthTries 4/' /etc/ssh/sshd_config
+
+# Deshabilitamos login directo como root, para prevenir intentos de ingreso con dicho usuario genérico.
+sudo sed -i 's/^#PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo sed -i 's/^PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
+
+# Se configura banner de ingreso ssh
+sudo echo "ADVERTENCIA: Sistema restringido. Acceso solo para usuarios autorizados." > /etc/issue.net
+sudo sed -i 's|^#*Banner .*|Banner /etc/issue.net|' /etc/ssh/sshd_config
+sudo grep -q "^Banner /etc/issue.net" /etc/ssh/sshd_config || echo "Banner /etc/issue.net" >> /etc/ssh/sshd_config
+
+# Deshabilitar túneles TCP por riesgo a evasión de firewalls y controles de red.
+sudo sed -i 's/^#AllowTcpForwarding yes/AllowTcpForwarding no/' /etc/ssh/sshd_config
+sudo sed -i 's/^AllowTcpForwarding yes/AllowTcpForwarding no/' /etc/ssh/sshd_config
+
+# Configuramos SSH MaxStartups para prevenir ataques de denegacion de servicios.
+sudo sed -i 's/^#MaxStartups 10:30:100/MaxStartups 9:29:99/' /etc/ssh/sshd_config
+sudo sed -i 's/^MaxStartups 10:30:100/MaxStartups 9:29:99/' /etc/ssh/sshd_config
+
+# Aplica contraseña obligatoria para ingresar
+sudo sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+sudo sed -i 's/^#\?PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+
+sudo systemctl restart ssh
+sudo systemctl restart sshd
+#######################################################################################################
+#################################ELIMINACION DE SERVICIOS INNECESARIOS#################################
+#######################################################################################################
+# Verificamos que Avahi Server no esté instalado, si lo esta, se desinstala.
+if dpkg -s avahi-daemon &>/dev/null; then
+    sudo systemctl stop avahi-daemon.service 2>/dev/null
+    sudo systemctl stop avahi-daemon.socket 2>/dev/null
+    sudo apt purge -y avahi-daemon 2>/dev/null
+fi
+
+# Verificamos que el servidor DHCP no esté instalado, si lo esta, se desinstala.
+if dpkg -s isc-dhcp-server &>/dev/null; then
+    sudo apt purge -y isc-dhcp-server 2>/dev/null
+fi
+
+# Verificamos que el servidor LDAP no esté instalado, si lo esta, se desinstala.
+if dpkg -s slapd &>/dev/null; then
+    sudo apt purge -y slapd 2>/dev/null
+fi
+
+# Verificamos que el servidor NFS no esté instalado, si lo esta, se desinstala.
+if dpkg -s nfs-kernel-server &>/dev/null; then
+    sudo apt purge -y nfs-kernel-server 2>/dev/null
+fi
+
+# Verificamos que el servidor DNS no esté instalado, si lo esta, se desinstala.
+if dpkg -s bind9 &>/dev/null; then
+    sudo apt purge -y bind9 2>/dev/null
+fi
+
+# Verificamos que el servidor FTP no esté instalado, si lo esta, se desinstala.
+if dpkg -s vsftpd &>/dev/null; then
+    sudo apt purge -y vsftpd 2>/dev/null
+fi
+
+# Verificamos que el servidor HTTP no esté instalado, si lo esta, se desinstala.
+if dpkg -s apache2 &>/dev/null; then
+    sudo apt purge -y apache2 2>/dev/null
+fi
+
+# Verificamos que el servidor IMAP no esté instalado, si lo esta, se desinstala.
+if dpkg -s dovecot-imapd &>/dev/null; then
+    sudo apt purge -y dovecot-imapd 2>/dev/null
+fi
+
+# Verificamos que el servidor POP3 no esté instalado, si lo esta, se desinstala.
+if dpkg -s dovecot-pop3d &>/dev/null; then
+    sudo apt purge -y dovecot-pop3d 2>/dev/null
+fi
+
+# Verificamos que el servidor SAMBA no esté instalado, si lo esta, se desinstala.
+if dpkg -s samba &>/dev/null; then
+    sudo apt purge -y samba 2>/dev/null
+fi
+
+# Verificamos que el servidor Proxy HTTP no esté instalado, si lo esta, se desinstala.
+if dpkg -s squid &>/dev/null; then
+    sudo apt purge -y squid 2>/dev/null
+fi
+
+# Verificamos que el servidor SNMP no esté instalado, si lo esta, se desinstala.
+if dpkg -s snmpd &>/dev/null; then
+    sudo apt purge -y snmpd 2>/dev/null
+fi
+
+# Verificamos que el servidor NIS no esté instalado, si lo esta, se desinstala.
+if dpkg -s nis &>/dev/null; then
+    sudo apt purge -y nis 2>/dev/null
+fi
+
+# Verificamos que el cliente RSH no esté instalado, si lo esta, se desinstala.
+if dpkg -s rsh-client &>/dev/null; then
+    sudo apt purge -y rsh-client 2>/dev/null
+fi
+
+# Verificamos que el cliente Talk no esté instalado, si lo esta, se desinstala.
+if dpkg -s talk &>/dev/null; then
+    sudo apt purge -y talk 2>/dev/null
+fi
+
+# Verificamos que el cliente Telnet no esté instalado, si lo esta, se desinstala.
+if dpkg -s telnet &>/dev/null; then
+    sudo apt purge -y telnet 2>/dev/null
+fi
+
+# Verificamos que el cliente LDAP no esté instalado, si lo esta, se desinstala.
+if dpkg -s ldap-utils &>/dev/null; then
+    sudo apt purge -y ldap-utils 2>/dev/null
+fi
+
+# Verificamos que RCP no esté instalado, si lo esta, se desinstala.
+if dpkg -s rpcbind &>/dev/null; then
+    sudo apt purge -y rpcbind 2>/dev/null
+fi
+
+# Verificamos que nftables no esté instalado, si lo esta, se desinstala.
+if dpkg -s nftables &>/dev/null; then
+    sudo apt purge -y nftables 2>/dev/null
+fi
+
+
+# Verificamos que PRELINK esté deshabilitado, si lo esta, se desinstala.
+if dpkg -s prelink &>/dev/null; then
+    sudo prelink -ua 2>/dev/null
+    sudo apt purge -y autofs 2>/dev/null
+fi
+echo "[✔] Desinstalación de servicios innecesarios completada."
+#####################################################################################################################
+###########################################CONFIGURACION PARA AUDITORIA##############################################
+#####################################################################################################################
+#!/bin/bash
+set -e
+
+# Asegurar que auditd esté instalado.
+sudo apt install -y auditd audispd-plugins 
+
+# Asegurar que el servicio auditd esté habilitado.
+sudo systemctl --now enable auditd
+
+# Configurar parámetros de GRUB para auditoría
+sudo sed -i 's/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX="audit=1 audit_backlog_limit=8192"/' /etc/default/grub
+sudo update-grub
+
+# Asegurar que el tamaño de almacenamiento del log de auditoría esté configurado
+sudo sed -i 's/^\s*max_log_file\s*=.*/max_log_file = 32/' /etc/audit/auditd.conf
+
+# Asegurar que los logs de auditoría no se eliminen automáticamente
+sudo sed -i 's/^\s*max_log_file_action\s*=.*/max_log_file_action = keep_logs/' /etc/audit/auditd.conf
+
+# Asegurar que el archivo de log de sudo exista.
+echo 'Defaults logfile="/var/log/sudo.log"' | sudo tee /etc/sudoers.d/log_sudo > /dev/null
+sudo chmod 440 /etc/sudoers.d/log_sudo
+sudo touch /var/log/sudo.log
+sudo chmod 600 /var/log/sudo.log
+sudo chown root:root /var/log/sudo.log
+
+# Reiniciar servicio auditd para aplicar cambios
+sudo systemctl restart auditd
+
+echo "[✔] Configuración de auditoría completada."
+echo "[✔] Hardenizado efectuado correctamente..."
